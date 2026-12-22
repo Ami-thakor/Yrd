@@ -18,7 +18,8 @@
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f0f0f;--text:#f1f1f1;--soft:#272727;--line:#ffffff26}}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;overflow:hidden;background:#000;font-family:'Baloo 2',system-ui,sans-serif;overscroll-behavior:none}
-#player{position:fixed;inset:0;width:100%;height:100%;border:0}
+.box{position:fixed;inset:0;background:#000}
+.box iframe{width:100%;height:100%;border:0}
 #touch{position:fixed;inset:0;z-index:2;touch-action:none}
 .screen{position:fixed;inset:0;z-index:4;background:var(--bg);color:var(--text);display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:16px;padding:calc(56px + env(safe-area-inset-top,0px)) 24px calc(24px + env(safe-area-inset-bottom,0px));text-align:center;overflow:auto}
 .screen[hidden],[hidden]{display:none!important}
@@ -39,7 +40,8 @@ li button{padding:4px 14px;font-size:.9rem}
 </style>
 </head>
 <body>
-<div id="player"></div>
+<div class="box" style="z-index:1"><div id="p0"></div></div>
+<div class="box" style="z-index:0"><div id="p1"></div></div>
 <div id="touch"></div>
 
 <div class="screen" id="start">
@@ -89,24 +91,45 @@ const today=()=>new Date().toDateString();
 function newDay(){if(data.day!==today()){data.day=today();data.used=0;save()}}
 const limitDone=()=>{newDay();return data.used>=data.mins*60};
 
-let player,ready=false,started=false,order=[],i=0;
+let player,spare,ready=false,started=false,order=[],i=0;
+// player = jo dikh raha hai, spare = agla video pehle se tayyar
 window.onYouTubeIframeAPIReady=()=>{
-  player=new YT.Player('player',{
+  let count=0;
+  const make=id=>new YT.Player(id,{
     playerVars:{controls:0,playsinline:1,rel:0,fs:0,disablekb:1,iv_load_policy:3},
     events:{
-      onReady:()=>ready=true,
-      onStateChange:e=>{if(e.data===0)move(1)},
-      onError:()=>setTimeout(()=>move(1),800)
+      onReady:()=>{if(++count===2)ready=true},
+      onStateChange:e=>{if(e.target===player&&e.data===0)move(1)},
+      onError:e=>{
+        e.target.failed=true;
+        if(e.target===player)setTimeout(()=>{if(e.target===player)move(1)},800);
+      }
     }
   });
+  player=make('p0');spare=make('p1');
 };
 
 function shuffle(){
   order=[...data.videos].sort(()=>Math.random()-.5);i=0;
 }
+const layer=(p,z)=>p.getIframe().parentNode.style.zIndex=z;
+function prepare(){
+  const id=order[(i+1)%order.length];
+  spare.id=id;spare.failed=false;spare.cueVideoById(id);
+}
 function play(){
   if(limitDone())return stop();
-  if(order.length)player.loadVideoById(order[i]);
+  if(!order.length)return;
+  const id=order[i];
+  if(spare.id===id&&!spare.failed){
+    player.pauseVideo();
+    [player,spare]=[spare,player];
+    layer(player,1);layer(spare,0);
+    player.playVideo();
+  }else{
+    player.id=id;player.failed=false;player.loadVideoById(id);
+  }
+  prepare();
 }
 function move(step){
   if(!started||!order.length)return;
