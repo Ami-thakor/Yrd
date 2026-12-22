@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Chhotu Shorts</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none}
+html,body{height:100%;overflow:hidden;background:#000;font-family:system-ui,sans-serif;overscroll-behavior:none}
+#player{position:fixed;inset:0;width:100%;height:100%;border:0}
+#touch{position:fixed;inset:0;z-index:2;touch-action:none}
+.screen{position:fixed;inset:0;z-index:4;background:#1d3fbf;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;overflow:auto}
+.screen[hidden]{display:none}
+h1{font-size:2.2rem}
+button{font:700 1.1rem system-ui;border:0;border-radius:16px;padding:14px 22px;background:#ffd23f;color:#14205c}
+#go{width:180px;height:180px;border-radius:50%;font-size:4rem}
+#gear{position:fixed;top:env(safe-area-inset-top,0);right:0;z-index:5;background:transparent;color:#fff;opacity:.5;font-size:1.6rem}
+textarea,input{width:100%;max-width:420px;font:1rem system-ui;padding:12px;border-radius:12px;border:0;-webkit-user-select:text;user-select:text}
+ul{list-style:none;width:100%;max-width:420px}
+li{display:flex;justify-content:space-between;align-items:center;padding:6px 0}
+li button{padding:6px 12px;font-size:.9rem}
+</style>
+</head>
+<body>
+<div id="player"></div>
+<div id="touch"></div>
+
+<div class="screen" id="start">
+  <h1>Chhotu Shorts</h1>
+  <button id="go" aria-label="Shuru karo">▶</button>
+  <p id="msg"></p>
+</div>
+
+<div class="screen" id="over" hidden>
+  <h1>🌙 Bas, aaj ke liye itna</h1>
+  <p>Ab chalo khelte hain!</p>
+</div>
+
+<div class="screen" id="panel" hidden style="justify-content:flex-start">
+  <h2>Parent setting</h2>
+  <textarea id="links" rows="5" placeholder="YouTube Shorts ke link yahan paste karo, har line mein ek"></textarea>
+  <button id="add">Video jodo</button>
+  <label>Roz kitne minute?<input id="mins" type="number" min="5" max="60"></label>
+  <button id="reset">Aaj ka time dobara shuru karo</button>
+  <ul id="list"></ul>
+  <button id="close">Band karo</button>
+</div>
+
+<button id="gear" aria-label="Parent setting (2 second dabaye rakho)">⚙</button>
+
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+const $=id=>document.getElementById(id);
+function load(){
+  try{return JSON.parse(localStorage.getItem('chhotu'))||{}}catch(e){return {}}
+}
+const data=Object.assign({videos:[],mins:20,pin:'',day:'',used:0},load());
+const save=()=>{try{localStorage.setItem('chhotu',JSON.stringify(data))}catch(e){alert('Save nahi hua')}};
+const today=()=>new Date().toDateString();
+function newDay(){if(data.day!==today()){data.day=today();data.used=0;save()}}
+const limitDone=()=>{newDay();return data.used>=data.mins*60};
+
+let player,ready=false,started=false,order=[],i=0;
+window.onYouTubeIframeAPIReady=()=>{
+  player=new YT.Player('player',{
+    playerVars:{controls:0,playsinline:1,rel:0,fs:0,disablekb:1,iv_load_policy:3},
+    events:{
+      onReady:()=>ready=true,
+      onStateChange:e=>{if(e.data===0)move(1)},
+      onError:()=>setTimeout(()=>move(1),800)
+    }
+  });
+};
+
+function shuffle(){
+  order=[...data.videos].sort(()=>Math.random()-.5);i=0;
+}
+function play(){
+  if(limitDone())return stop();
+  if(order.length)player.loadVideoById(order[i]);
+}
+function move(step){
+  if(!started||!order.length)return;
+  i=(i+step+order.length)%order.length;play();
+}
+function stop(){
+  started=false;if(ready)player.stopVideo();$('over').hidden=false;
+}
+
+$('go').onclick=()=>{
+  if(!ready)return $('msg').textContent='Ek second ruko, phir dabao';
+  if(!data.videos.length)return $('msg').textContent='Pehle ⚙ dabaye rakho aur video jodo';
+  if(limitDone())return stop();
+  document.documentElement.requestFullscreen?.().catch(()=>{});
+  started=true;$('start').hidden=true;shuffle();play();
+};
+
+let y=0;
+$('touch').onpointerdown=e=>y=e.clientY;
+$('touch').onpointerup=e=>{
+  const d=e.clientY-y;
+  if(d<-60)move(1);
+  else if(d>60)move(-1);
+  else if(started)player.getPlayerState()===1?player.pauseVideo():player.playVideo();
+};
+
+setInterval(()=>{
+  if(!started||player.getPlayerState()!==1)return;
+  newDay();data.used++;save();
+  if(limitDone())return stop();
+  const len=player.getDuration();
+  if(len&&len-player.getCurrentTime()<1.2)move(1);
+},1000);
+
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&ready)player.pauseVideo();
+});
+
+let hold;
+$('gear').onpointerdown=()=>hold=setTimeout(openPanel,2000);
+$('gear').onpointerup=$('gear').onpointerleave=()=>clearTimeout(hold);
+$('gear').oncontextmenu=e=>e.preventDefault();
+
+function openPanel(){
+  if(ready)player.pauseVideo();
+  if(!data.pin){
+    const p=prompt('Naya 4 number ka PIN banao');
+    if(!/^\d{4}$/.test(p||''))return;
+    data.pin=p;save();
+  }else if(prompt('PIN daalo')!==data.pin)return;
+  $('mins').value=data.mins;render();$('panel').hidden=false;
+}
+function render(){
+  $('list').innerHTML='';
+  data.videos.forEach((id,n)=>{
+    const li=document.createElement('li');
+    const a=document.createElement('a');
+    a.textContent=(n+1)+'. '+id;a.href='https://youtube.com/shorts/'+id;
+    a.target='_blank';a.style.color='#fff';
+    const b=document.createElement('button');
+    b.textContent='Hatao';
+    b.onclick=()=>{data.videos.splice(n,1);save();render()};
+    li.append(a,b);$('list').append(li);
+  });
+}
+$('add').onclick=()=>{
+  const re=/(?:shorts\/|v=|youtu\.be\/)([\w-]{11})/;
+  let added=0;
+  $('links').value.split(/\s+/).forEach(line=>{
+    const m=line.match(re);
+    if(m&&!data.videos.includes(m[1])){data.videos.push(m[1]);added++}
+  });
+  save();render();$('links').value='';
+  alert(added+' video jud gaye');
+};
+$('mins').onchange=()=>{
+  data.mins=Math.min(60,Math.max(5,+$('mins').value||20));
+  $('mins').value=data.mins;save();
+};
+$('reset').onclick=()=>{data.used=0;save();$('over').hidden=true;$('start').hidden=false};
+$('close').onclick=()=>{
+  $('panel').hidden=true;$('msg').textContent='';
+  if(started){shuffle();play()}
+};
+</script>
+</body>
+</html>
