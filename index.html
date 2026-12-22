@@ -26,7 +26,10 @@
 html,body{height:100%;overflow:hidden;background:#000;font-family:'Baloo 2',system-ui,sans-serif;overscroll-behavior:none}
 .box{position:fixed;inset:0;background:#000}
 .box iframe{width:100%;height:100%;border:0}
-#touch{position:fixed;inset:0;z-index:2;touch-action:none}
+#previewLayer{position:fixed;inset:0;z-index:2;overflow:hidden;pointer-events:none;transform:translateY(100%);will-change:transform;background:#000}
+#previewLayer img{width:100%;height:100%;object-fit:cover;display:block}
+#previewShade{position:absolute;inset:0;background:linear-gradient(180deg,#0002,transparent 25%,transparent 75%,#0003)}
+#touch{position:fixed;inset:0;z-index:3;touch-action:none}
 .screen{position:fixed;inset:0;z-index:4;background:var(--bg);color:var(--text);display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:16px;padding:calc(56px + env(safe-area-inset-top,0px)) 24px calc(24px + env(safe-area-inset-bottom,0px));text-align:center;overflow:auto}
 .screen[hidden],[hidden]{display:none!important}
 h1{font-size:2.6rem;line-height:1.1;font-weight:800}
@@ -48,6 +51,7 @@ li button{padding:4px 14px;font-size:.9rem}
 <body>
 <div class="box" style="z-index:1"><div id="p0"></div></div>
 <div class="box" style="z-index:0"><div id="p1"></div></div>
+<div id="previewLayer" aria-hidden="true"><img id="previewImg" alt=""><div id="previewShade"></div></div>
 <div id="touch"></div>
 
 <div class="screen" id="start">
@@ -169,19 +173,59 @@ $('go').onclick=()=>{
   if(limitDone())return stop();
   full();
   started=true;$('start').hidden=true;
+  preview.hidden=true;previewStep=0;
   if(!order.length)warmup();
   play();
 };
 
-let y=0;
-$('touch').onpointerdown=e=>y=e.clientY;
+let y=0,x=0,dragging=false,previewStep=0,previewTimer;
+const preview=$('previewLayer'),previewImg=$('previewImg');
+function previewVideo(step){
+  if(!order.length)return;
+  previewStep=step;
+  const target=order[(i+step+order.length)%order.length];
+  previewImg.src=`https://i.ytimg.com/vi/${target}/hqdefault.jpg`;
+  preview.style.transition='none';
+  preview.style.transform=step>0?'translateY(100%)':'translateY(-100%)';
+  preview.hidden=false;
+}
+function hidePreview(){
+  preview.style.transition='transform 180ms ease-out';
+  preview.style.transform=previewStep>0?'translateY(100%)':'translateY(-100%)';
+  clearTimeout(previewTimer);
+  previewTimer=setTimeout(()=>{preview.hidden=true;preview.style.transition='';},190);
+}
+$('touch').onpointerdown=e=>{
+  if(!started)return;
+  y=e.clientY;x=e.clientX;dragging=true;
+  try{$('touch').setPointerCapture(e.pointerId)}catch(_){}
+};
+$('touch').onpointermove=e=>{
+  if(!dragging||!started)return;
+  const dy=e.clientY-y,dx=e.clientX-x;
+  if(Math.abs(dy)<8||Math.abs(dy)<Math.abs(dx))return;
+  const step=dy<0?1:-1;
+  if(previewStep!==step)previewVideo(step);
+  const offset=Math.max(-window.innerHeight,Math.min(window.innerHeight,dy));
+  preview.style.transform=step>0?`translateY(calc(100% + ${offset}px))`:`translateY(calc(-100% + ${offset}px))`;
+};
 $('touch').onpointerup=e=>{
   if(!document.fullscreenElement)full();
+  if(!dragging)return;
+  dragging=false;
   const d=e.clientY-y;
-  if(d<-60)move(1);
-  else if(d>60)move(-1);
-  else if(started)player.getPlayerState()===1?player.pauseVideo():player.playVideo();
+  if(Math.abs(d)>60&&Math.abs(d)>Math.abs(e.clientX-x)){
+    const step=d<0?1:-1;
+    if(previewStep!==step)previewVideo(step);
+    preview.style.transition='transform 150ms ease-out';
+    preview.style.transform='translateY(0)';
+    setTimeout(()=>{move(step);hidePreview()},155);
+  }else{
+    if(previewStep)hidePreview();
+    else if(started)player.getPlayerState()===1?player.pauseVideo():player.playVideo();
+  }
 };
+$('touch').onpointercancel=()=>{dragging=false;if(previewStep)hidePreview()};
 
 setInterval(()=>{
   if(!started||player.getPlayerState()!==1)return;
